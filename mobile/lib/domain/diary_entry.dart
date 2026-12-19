@@ -1,3 +1,5 @@
+import 'diary_mood.dart';
+
 enum DiaryEditorType { plainText, markdown, richText }
 
 extension DiaryEditorTypeCodec on DiaryEditorType {
@@ -56,7 +58,7 @@ class DiaryEntry {
     required this.category,
     this.editorType = DiaryEditorType.plainText,
     this.mood = 0.5,
-    this.moodLabel,
+    String? moodLabel,
     this.tags = const [],
     this.attachmentIds = const [],
     this.imagePaths = const [],
@@ -71,7 +73,8 @@ class DiaryEntry {
     this.isFavorite = false,
     this.isInTrash = false,
     this.isDeleted = false,
-  }) : _audioTranscripts = audioTranscripts;
+  }) : _moodLabel = moodLabel,
+       _audioTranscripts = audioTranscripts;
 
   static const maxAudioTranscripts = 32;
   static const maxAudioTranscriptCharacters = 16000;
@@ -91,12 +94,30 @@ class DiaryEntry {
   final String contentText;
   final DiaryEditorType editorType;
   final double mood;
-  final String? moodLabel;
+  final String? _moodLabel;
 
-  // Older entries saved a chosen non-neutral mood without a label. A value of
-  // .5 is ambiguous because it was also the default for an unmarked entry.
-  bool get hasExplicitMood =>
-      (moodLabel?.trim().isNotEmpty ?? false) || mood != .5;
+  static final _chatMoodTitle = RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d 的心情$');
+
+  // Older sync servers kept the score but omitted the label. Resolve it on
+  // read so records already stored locally recover without a migration.
+  String? get moodLabel {
+    final label = _moodLabel?.trim();
+    if (label != null && label.isNotEmpty) return label;
+    if (isDeleted ||
+        contentText.trim().isNotEmpty ||
+        content.trim().isNotEmpty ||
+        hasMedia ||
+        attachmentIds.isNotEmpty ||
+        positions.isNotEmpty) {
+      return null;
+    }
+    // .5 also means no mood was selected. Only a standalone chat mood has
+    // the generated time title that disambiguates an explicit neutral mood.
+    if (mood == .5 && !_chatMoodTitle.hasMatch(title.trim())) return null;
+    return diaryMoodLabel(mood);
+  }
+
+  bool get hasExplicitMood => mood != .5 || moodLabel != null;
   final String category;
   final List<String> tags;
   final List<String> attachmentIds;
@@ -296,7 +317,7 @@ class DiaryEntry {
       contentText: contentText ?? this.contentText,
       editorType: editorType ?? this.editorType,
       mood: mood ?? this.mood,
-      moodLabel: moodLabel ?? this.moodLabel,
+      moodLabel: moodLabel ?? _moodLabel,
       category: category ?? this.category,
       tags: tags ?? this.tags,
       attachmentIds: attachmentIds ?? this.attachmentIds,

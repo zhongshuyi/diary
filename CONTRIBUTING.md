@@ -14,7 +14,7 @@
 
 | 修改范围 | 开发与配置说明 |
 | --- | --- |
-| 手机端 | [mobile/README.md](mobile/README.md) |
+| 手机端 | [mobile/README.md](mobile/README.md)、[Flutter 组件索引](mobile/COMPONENTS.md) |
 | 桌面端 | [desktop/README.md](desktop/README.md) |
 | 同步服务 | [server/README.md](server/README.md) |
 | 跨端字段与同步 | [架构](docs/architecture.md)、[协议](docs/sync-contract.md) |

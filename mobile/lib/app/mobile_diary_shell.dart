@@ -462,6 +462,12 @@ class _AnimatedTabStackState extends State<_AnimatedTabStack>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _controller.duration = DiaryMotion.duration(context, DiaryMotion.standard);
+    if (_controller.duration == Duration.zero) {
+      _controller.value = 1;
+      if (_pageController.hasClients && _pageController.page != widget.index) {
+        _pageController.jumpToPage(widget.index);
+      }
+    }
   }
 
   @override
@@ -481,7 +487,7 @@ class _AnimatedTabStackState extends State<_AnimatedTabStack>
         _pageController.animateToPage(
           index,
           duration: duration,
-          curve: Curves.easeInOutCubic,
+          curve: Curves.easeOutCubic,
         ),
       );
     } else {

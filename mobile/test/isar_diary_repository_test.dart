@@ -87,6 +87,48 @@ void main() {
     }
   });
 
+  test(
+    'a neutral mood survives sync and reopening the local database',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('diary-isar-');
+      addTearDown(() => directory.delete(recursive: true));
+      final entry = _entry.copyWith(
+        title: '08:40 的心情',
+        content: '',
+        contentText: '',
+        mood: .5,
+        moodLabel: '平常',
+      );
+      final repository = await IsarDiaryRepository.open(
+        directoryPath: directory.path,
+      );
+      try {
+        await repository.save(entry);
+        expect((await repository.load()).single.moodLabel, '平常');
+        final pending = (await repository.listPendingMutations()).single;
+        final echo = Map<String, dynamic>.from(pending.payload['entry'] as Map)
+          ..remove('moodLabel');
+        await repository.applySyncResult(
+          SyncResult(
+            changes: [DiaryEntry.fromJson(echo)],
+            acknowledgedMutationIds: [pending.mutationId],
+          ),
+        );
+      } finally {
+        await repository.close();
+      }
+
+      final reopened = await IsarDiaryRepository.open(
+        directoryPath: directory.path,
+      );
+      addTearDown(reopened.close);
+      final restored = (await reopened.load()).single;
+      expect(restored.moodLabel, '平常');
+      expect(restored.hasExplicitMood, isTrue);
+      expect(await reopened.countPendingMutations(), 0);
+    },
+  );
+
   test('limits pending mutations in the database query', () async {
     final tempDirectory = await Directory.systemTemp.createTemp('diary-isar-');
     final repository = await IsarDiaryRepository.open(

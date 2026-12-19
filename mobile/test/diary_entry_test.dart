@@ -65,6 +65,34 @@ void main() {
     expect(DiaryEntry.fromJson(legacyPayload).moodLabel, isNull);
   });
 
+  test('recovers old mood-only records without labelling ordinary entries', () {
+    final entry = DiaryEntry(
+      id: 'legacy-mood',
+      createdAt: DateTime(2026, 9, 15),
+      updatedAt: DateTime(2026, 9, 15),
+      title: '随手记',
+      content: '',
+      contentText: '',
+      category: '生活',
+    );
+    expect(entry.hasExplicitMood, isFalse);
+    expect(entry.copyWith(title: '今天的心情').moodLabel, isNull);
+    expect(entry.copyWith(mood: .7).moodLabel, '平静');
+
+    final neutral = entry.copyWith(title: '00:00 的心情');
+    expect(neutral.moodLabel, '平常');
+    expect(neutral.copyWith(moodLabel: '开心').moodLabel, '开心');
+    for (final other in [
+      entry.copyWith(title: neutral.title, contentText: '日记'),
+      entry.copyWith(title: neutral.title, content: '日记'),
+      entry.copyWith(title: neutral.title, imagePaths: ['a.jpg']),
+      entry.copyWith(title: neutral.title, positions: ['公园']),
+      DiaryEntry.tombstone(neutral),
+    ]) {
+      expect(other.hasExplicitMood, isFalse);
+    }
+  });
+
   test('uses a saved address to label legacy map-center messages', () {
     final entry = DiaryEntry(
       id: 'legacy-location',

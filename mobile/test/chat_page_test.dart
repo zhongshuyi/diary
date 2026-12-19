@@ -430,6 +430,36 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets(
+    'continued typing saves the latest draft without rebuilding controls',
+    (tester) async {
+      DraftPayload? saved;
+      await tester.pumpWidget(
+        _ChatHarness(
+          onSaveDraft: (draft) async {
+            saved = draft;
+          },
+        ),
+      );
+      final field = find.byKey(const Key('chat-message-field'));
+      final mood = find.byKey(const Key('chat-mood-button'));
+      await tester.enterText(field, '一');
+      await tester.pumpAndSettle();
+      final button = tester.widget<IconButton>(mood);
+      for (final text in ['一天', '一天结束', '一天结束了']) {
+        await tester.enterText(field, text);
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(tester.widget<IconButton>(mood), same(button));
+      }
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(saved?.payload['content'], '一天结束了');
+      await tester.enterText(field, '   ');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chat-add-button')), findsOneWidget);
+      expect(find.byKey(const Key('chat-send-button')), findsNothing);
+    },
+  );
+
   testWidgets('composer controls keep equal size and stable spacing', (
     tester,
   ) async {
@@ -920,6 +950,45 @@ void main() {
     expect(find.byIcon(Icons.wb_sunny_outlined), findsOneWidget);
   });
 
+  for (final (label, value) in const [
+    ('阴天', .1),
+    ('低落', .3),
+    ('平常', .5),
+    ('平静', .7),
+    ('明亮', .9),
+  ]) {
+    testWidgets('standalone $label remains visible after a label-free sync', (
+      tester,
+    ) async {
+      final entry = DiaryEntry(
+        id: 'mood',
+        createdAt: DateTime(2026, 9, 19, 19),
+        updatedAt: DateTime(2026, 9, 19, 19),
+        title: '19:00 的心情',
+        content: '',
+        contentText: '',
+        mood: value,
+        moodLabel: label,
+        category: '生活',
+      );
+      await tester.pumpWidget(
+        _ChatHarness(entries: [entry], showChatAvatar: true),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('此刻 · $label'), findsOneWidget);
+
+      // Older v2 servers return the numeric mood without its optional label.
+      final refreshed = DiaryEntry.fromJson(
+        entry.toJson()..remove('moodLabel'),
+      );
+      await tester.pumpWidget(
+        _ChatHarness(entries: [refreshed], showChatAvatar: true),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('此刻 · $label').hitTestable(), findsOneWidget);
+    });
+  }
+
   testWidgets('renders an image-only diary record without message chrome', (
     tester,
   ) async {
@@ -1090,7 +1159,7 @@ void main() {
     expect(entrance, findsOneWidget);
     expect(tester.widget<FadeTransition>(entrance).opacity.value, lessThan(1));
     expect(find.text('这条消息有顺滑的入场效果。'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 320));
+    await tester.pump(const Duration(milliseconds: 200));
     expect(tester.widget<FadeTransition>(entrance).opacity.value, 1);
     expect(find.text('这条消息有顺滑的入场效果。'), findsOneWidget);
   });
@@ -1151,6 +1220,38 @@ void main() {
       ),
       findsNothing,
     );
+  });
+
+  testWidgets('sending does not re-sort unchanged chat history', (
+    tester,
+  ) async {
+    var reads = 0;
+    final history = List.generate(
+      1000,
+      (i) => _TimedEntry(1000 - i, () => reads++),
+    );
+    await tester.pumpWidget(_ChatHarness(entries: history));
+    await tester.pumpAndSettle();
+    reads = 0;
+    final newest = _TimedEntry(1001, () => reads++);
+    await tester.pumpWidget(_ChatHarness(entries: [newest, ...history]));
+    await tester.pumpAndSettle();
+    expect(find.text('记录 1001'), findsOneWidget);
+    expect(reads, lessThan(history.length));
+
+    // A simultaneous edit must still replace the original row.
+    await tester.pumpWidget(
+      _ChatHarness(
+        entries: [
+          _TimedEntry(1002, () => reads++),
+          newest.copyWith(contentText: '已编辑'),
+          ...history,
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('已编辑'), findsOneWidget);
+    expect(find.text('记录 1001'), findsNothing);
   });
 
   testWidgets(
@@ -1317,6 +1418,27 @@ List<DiaryEntry> _keyboardConversation() => [
       category: '生活',
     ),
 ];
+
+class _TimedEntry extends DiaryEntry {
+  _TimedEntry(int index, this.onTimeRead)
+    : super(
+        id: 'timed-$index',
+        createdAt: DateTime(2026, 1, 1, 0, index),
+        updatedAt: DateTime(2026, 1, 1, 0, index),
+        title: '',
+        content: '记录 $index',
+        contentText: '记录 $index',
+        category: '生活',
+      );
+
+  final VoidCallback onTimeRead;
+
+  @override
+  DateTime get effectiveOccurredAt {
+    onTimeRead();
+    return super.effectiveOccurredAt;
+  }
+}
 
 class _ChatHarness extends StatelessWidget {
   const _ChatHarness({

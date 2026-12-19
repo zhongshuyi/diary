@@ -220,18 +220,44 @@ void main() {
     await tester.tap(find.text('对话'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
-    expect(pages.controller!.page, inExclusiveRange(0, 1));
+    expect(pages.controller!.page, inExclusiveRange(.5, 1));
     await tester.pumpAndSettle();
     expect(pages.controller!.page, 1);
 
     await tester.tap(find.byKey(const Key('chat-back-to-timeline')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
-    expect(pages.controller!.page, inExclusiveRange(0, 1));
+    expect(pages.controller!.page, inExclusiveRange(0, .5));
     await tester.pumpAndSettle();
     expect(pages.controller!.page, 0);
     expect(tester.widget<HomePage>(find.byType(HomePage)), same(timeline));
   });
+
+  testWidgets(
+    'reducing motion during a tab slide settles on the selected tab',
+    (tester) async {
+      await tester.pumpWidget(const MyApp());
+      await tester.pumpAndSettle();
+      final controller = tester
+          .widget<PageView>(find.byType(PageView).first)
+          .controller!;
+      await tester.tap(find.text('对话'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(controller.page, inExclusiveRange(0, 1));
+      final platform = tester.binding.platformDispatcher;
+      addTearDown(platform.clearAccessibilityFeaturesTestValue);
+      platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        disableAnimations: true,
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(controller.page, 1);
+      await tester.tap(find.byKey(const Key('chat-back-to-timeline')));
+      await tester.pump();
+      expect(controller.page, 0);
+    },
+  );
 
   testWidgets('switching across mobile tabs skips intermediate pages', (
     tester,

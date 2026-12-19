@@ -275,7 +275,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadOlderScheduled = false;
       if (!mounted) return;
-      setState(() => _visibleMessageCount += _messagePageSize);
+      setState(() {
+        _visibleMessageCount += _messagePageSize;
+        _indexVisibleMessages();
+      });
     });
   }
 
@@ -314,25 +317,48 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   List<DiaryEntry> _sortedEntries() {
     if (!identical(_sortedSource, widget.entries)) {
+      if (_canAppendNewest(widget.entries)) {
+        _sortedCache.add(widget.entries.first);
+      } else {
+        _sortedCache = List<DiaryEntry>.of(widget.entries)
+          ..sort(
+            (left, right) =>
+                left.effectiveOccurredAt.compareTo(right.effectiveOccurredAt),
+          );
+      }
       _sortedSource = widget.entries;
-      _sortedCache = List<DiaryEntry>.of(widget.entries)
-        ..sort(
-          (left, right) =>
-              left.effectiveOccurredAt.compareTo(right.effectiveOccurredAt),
-        );
-      _messageIndexCache = {
-        for (var index = 0; index < _sortedCache.length; index++)
-          ValueKey('chat-entry-${_sortedCache[index].id}'):
-              _sortedCache.length - index - 1,
-      };
+      _indexVisibleMessages();
     }
     return _sortedCache;
   }
 
-  int? _findMessageIndex(Key key) {
-    final index = _messageIndexCache[key];
-    return index != null && index < _visibleMessageCount ? index : null;
+  // DiaryController prepends a new send and reuses the older entries.
+  // Edits, backdated entries and sync replacements still need a full sort.
+  bool _canAppendNewest(List<DiaryEntry> next) {
+    final previous = _sortedSource;
+    if (previous == null || next.length != previous.length + 1) return false;
+    if (_sortedCache.isNotEmpty &&
+        !next.first.effectiveOccurredAt.isAfter(
+          _sortedCache.last.effectiveOccurredAt,
+        )) {
+      return false;
+    }
+    for (var i = 0; i < previous.length; i++) {
+      if (!identical(previous[i], next[i + 1])) return false;
+    }
+    return true;
   }
+
+  void _indexVisibleMessages() {
+    final count = math.min(_visibleMessageCount, _sortedCache.length);
+    _messageIndexCache = {
+      for (var i = 0; i < count; i++)
+        ValueKey('chat-entry-${_sortedCache[_sortedCache.length - 1 - i].id}'):
+            i,
+    };
+  }
+
+  int? _findMessageIndex(Key key) => _messageIndexCache[key];
 
   Future<void> _showEntryActions(DiaryEntry entry, {String? audioPath}) async {
     // Clear the scope's previous focus before the route takes focus so closing
@@ -869,7 +895,7 @@ class _ChatMessageEntranceState extends State<_ChatMessageEntrance>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_animateOnMount || _finished) return;
-    final duration = DiaryMotion.duration(context, DiaryMotion.emphasized);
+    final duration = DiaryMotion.duration(context, DiaryMotion.standard);
     if (duration == Duration.zero) {
       _controller?.value = 1;
       _finish();
@@ -915,7 +941,7 @@ class _ChatMessageEntranceState extends State<_ChatMessageEntrance>
         builder: (context, child) {
           final remaining = 1 - _progress.value;
           return Transform.translate(
-            offset: Offset(5 * remaining, 14 * remaining),
+            offset: Offset(0, 8 * remaining),
             child: child,
           );
         },
@@ -1882,9 +1908,7 @@ class _ChatComposerState extends State<_ChatComposer>
       _videoPaths.isNotEmpty ||
       _selectedMood != null;
 
-  bool get _hasTypedText => _controller.text.trim().isNotEmpty;
-
-  bool get _hasMood => _selectedMood != null;
+  bool get _showSendButton => _hasDraft || _isSending;
 
   @override
   void dispose() {
@@ -2236,6 +2260,7 @@ class _ChatComposerState extends State<_ChatComposer>
   @override
   Widget build(BuildContext context) {
     final colors = DiaryThemeColors.of(context);
+    final showSendButton = _showSendButton;
     final sendButtonColor = Theme.of(context).brightness == Brightness.dark
         ? Color.alphaBlend(const Color(0x59000000), colors.terracotta)
         : colors.terracotta;
@@ -2313,7 +2338,9 @@ class _ChatComposerState extends State<_ChatComposer>
                       onEditingComplete: () {},
                       onSubmitted: (_) => unawaited(_send()),
                       onChanged: (_) {
-                        setState(() {});
+                        // TextField updates itself. Only rebuild the composer
+                        // when typing actually switches its trailing action.
+                        if (showSendButton != _showSendButton) setState(() {});
                         _scheduleDraftSave();
                       },
                       decoration: const InputDecoration(
@@ -2379,11 +2406,7 @@ class _ChatComposerState extends State<_ChatComposer>
                         ?currentChild,
                       ],
                     ),
-                    child:
-                        _hasTypedText ||
-                            _hasAttachments ||
-                            _hasMood ||
-                            _isSending
+                    child: showSendButton
                         ? FilledButton(
                             key: const Key('chat-send-button'),
                             onPressed: _isSending || _isImporting
